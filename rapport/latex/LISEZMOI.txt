@@ -1,0 +1,4 @@
+Compilation : XeLaTeX (obligatoire).
+Sur Overleaf : New Project > Upload Project (ce zip), puis Menu > Compiler > XeLaTeX.
+La police EB Garamond est fournie dans fonts/ (licence libre OFL), rien à installer.
+Compiler deux fois pour mettre à jour la table des matières et les renvois.

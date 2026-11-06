@@ -2,6 +2,8 @@
 
 Projet réalisé dans le cadre du cours **« IA et changement climatique »** (ESIEE Paris, E4, automne 2026).
 
+📄 **Rapport : [rapport/Rapport_Artificialisation_Saclay.pdf](rapport/Rapport_Artificialisation_Saclay.pdf)** (sources LaTeX dans [`rapport/latex/`](rapport/latex/), compilation XeLaTeX).
+
 **Objectif :** mesurer l'artificialisation des sols autour du plateau de Saclay entre 2017 et 2025, à partir d'images satellites Sentinel-2 et d'un réseau de segmentation UNet entraîné sur les labels ESA WorldCover.
 
 ## Démarche
@@ -54,6 +56,7 @@ Projet réalisé dans le cadre du cours **« IA et changement climatique »** (E
 
 - Précision des détections, estimée par photo-interprétation de 30 taches : **88 %** (IC 95 % : 75–100 %).
 - Origine des surfaces artificialisées : forêt / arbres 47 %, prairies 29 %, cultures 23 %.
+- Carbone exposé (stocks moyens SDES, sol + biomasse) : environ 37 000 tC, soit ~140 000 t de CO₂ (majorant), dont 71 % sur d'anciens espaces boisés.
 - Le total dépend fortement des seuils de filtrage (≈ 180 à 400 ha pour des réglages raisonnables) : c'est un ordre de grandeur.
 
 ![Changements 2017-2025](resultats/carte_changements.png)
@@ -72,11 +75,12 @@ Projet réalisé dans le cadre du cours **« IA et changement climatique »** (E
 01_donnees_saclay.ipynb       Téléchargement et préparation (Microsoft Planetary Computer)
 02_entrainement_unet.ipynb    Entraînement et évaluation du UNet
 03_prediction.ipynb           Cartes d'occupation du sol 2017, 2021, 2025
-04_indicateurs.ipynb          Flux d'artificialisation, sensibilité, validation visuelle, analyse par commune
+04_indicateurs.ipynb          Flux d'artificialisation, carbone exposé, sensibilité, validation visuelle, analyse par commune
 tutoriel/                     Tutoriel UNet du cours, adapté à Apple Silicon
 data_saclay/                  Métadonnées, aperçus, contours des communes (IGN Admin Express 2018)
                               et extrait des données Cerema (les rasters ne sont pas versionnés)
 resultats/                    Figures, métriques et configuration d'entraînement
+rapport/                      Rapport final (PDF) et ses sources LaTeX
 ```
 
 ## Reproduire
@@ -105,4 +109,5 @@ Puis exécuter les notebooks dans l'ordre. Les données sont téléchargées aut
 - Images Sentinel-2 L2A : programme Copernicus (ESA), via le Microsoft Planetary Computer.
 - Labels : ESA WorldCover 10 m 2021 v200 (Zanaga et al., 2022).
 - Contours communaux : IGN Admin Express COG, édition 2018, version simplifiée de [france-geojson](https://github.com/gregoiredavid/france-geojson).
+- Stocks de carbone de référence : SDES (2026), *Milieux forestiers en France : état des connaissances en 2025*.
 - Consommation d'espaces NAF : Cerema, [« Consommation d'espaces naturels, agricoles et forestiers du 1er janvier 2011 au 1er janvier 2025 »](https://www.data.gouv.fr/fr/datasets/6a01b9280dd2d45907e5fc61/) (extrait limité aux communes de la zone).

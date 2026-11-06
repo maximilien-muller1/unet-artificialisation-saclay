@@ -1,0 +1,514 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setmainlanguage{french}
+\setmainfont{EBGaramond}[Path=fonts/, Extension=.ttf, UprightFont=*-Regular, BoldFont=*-Bold, ItalicFont=*-Italic, BoldItalicFont=*-BoldItalic] % police EB Garamond fournie dans le dossier fonts/
+\usepackage[a4paper,top=2.2cm,bottom=2.4cm,left=2.4cm,right=2.4cm]{geometry}
+\usepackage{graphicx,booktabs,tabularx,array,xcolor,enumitem,microtype,xurl}
+\usepackage[labelsep=endash,font=small,labelfont=bf,textfont=it]{caption}
+\usepackage[section]{placeins}   % les figures ne quittent pas leur section
+\usepackage{titlesec}
+\usepackage{needspace}
+\usepackage[hidelinks]{hyperref} % liens actifs, sans cadres rouges
+\definecolor{bleu}{HTML}{1F3864}
+\titleformat{\section}{\Large\bfseries\color{bleu}}{}{0pt}{}
+\titleformat{\subsection}{\large\bfseries\color{bleu}}{}{0pt}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape\color{bleu}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+\setcounter{secnumdepth}{0}
+\setcounter{tocdepth}{3}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\linespread{1.08}
+\setlist[itemize]{itemsep=2pt,topsep=3pt}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.12}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\clubpenalty=10000 \widowpenalty=10000
+\urlstyle{same}
+\gappto\captionsfrench{\renewcommand{\figurename}{Figure}\renewcommand{\tablename}{Tableau}}
+\begin{document}
+
+% ---------------- page de garde (sans numéro de page)
+\begin{titlepage}
+\centering
+\includegraphics[width=4.2cm]{figures/logo_esiee.png}\par\vspace{1.2cm}
+{\LARGE\bfseries\color{bleu} Mesurer l’artificialisation des sols autour\\[2pt] du plateau de Saclay entre 2017 et 2025\par}
+\vspace{0.4cm}
+{\large\color{bleu} Segmentation d’images Sentinel-2 par un réseau UNet entraîné sur ESA WorldCover\par}
+\vspace{0.8cm}
+\includegraphics[width=0.55\linewidth]{figures/illustration.png}\par\vspace{0.8cm}
+{\large Intelligence artificielle et changement climatique (OUAP)\par}
+\vspace{2pt} Enseignant : Dr Matthieu Cisel\par
+\vspace{0.6cm}
+{\large\bfseries Maximilien Muller\par}
+\vspace{4pt}
+Classe : E4 – Data Science et Intelligence Artificielle\par
+Groupe : projet individuel\par
+ESIEE Paris\par
+\vfill
+Année universitaire 2026–2027
+\end{titlepage}
+
+% ---------------- résumé, sur une page séparée
+\setcounter{page}{1}
+\section*{Résumé}
+\addcontentsline{toc}{section}{Résumé}
+Cette étude a cherché à mesurer l’artificialisation des sols autour du plateau de Saclay, en Île-de-France, entre 2017 et 2025. Trois images Sentinel-2 de mi-juillet, à 10~m, ont été utilisées. Un réseau de segmentation UNet a été entraîné sur l’image de 2021 avec les labels ESA WorldCover regroupés en cinq classes, puis appliqué aux deux autres dates. Évalué sur des zones géographiques indépendantes, le modèle reconnaît correctement les principales occupations du sol (mIoU de 0,73). Le transfert entre dates s’est révélé délicat~: différences de saison et de radiométrie produisaient d’importants faux changements, corrigés en choisissant des images de même saison et en augmentant les données pendant l’entraînement. Les flux de bâti, filtrés par la confiance du modèle et une surface minimale, indiquent environ 275~ha artificialisés en huit ans (34~ha par an). Une photo-interprétation de 30 taches a confirmé 88~\% des détections. Près de la moitié des surfaces artificialisées étaient boisées, ce qui concentre plus des deux tiers du carbone exposé, estimé à environ 37\,000 tonnes. Comparée par commune aux données du Cerema, la mesure est cohérente dans sa localisation mais n’en retrouve qu’environ un quart~: la méthode repère bien les changements, sans pouvoir les quantifier précisément.
+\clearpage
+
+{\setlength{\parskip}{0pt}\linespread{0.98}\footnotesize\tableofcontents}
+\clearpage
+
+
+\section{Introduction}
+
+\subsection{Problématique}
+
+L’artificialisation des sols désigne la transformation d’espaces naturels, agricoles ou forestiers en surfaces bâties, routes, parkings ou chantiers. Ce processus a des effets durables sur le climat et sur la capacité des territoires à s’y adapter~: un sol artificialisé perd une grande partie du carbone stocké dans la végétation et dans le sol, n’absorbe plus l’eau de pluie, ce qui aggrave les risques d’inondation, et contribue aux îlots de chaleur urbains lors des canicules (Béchet et al., 2017). Les surfaces minérales absorbent en effet le rayonnement solaire le jour et le restituent la nuit, alors que la végétation rafraîchit l’air par évapotranspiration (Oke, 1982). En France, les forêts stockent en moyenne environ 170 tonnes de carbone par hectare, sol compris, contre environ 62~t/ha pour les autres écosystèmes (SDES, 2026)~: artificialiser un hectare de forêt expose donc près de trois fois plus de carbone qu’un hectare de culture ou de prairie. Il est de plus quasiment irréversible et s’accompagne d’une perte de terres agricoles et d’habitats pour la biodiversité.
+
+Pour freiner ce phénomène, la loi Climat et Résilience de 2021 a fixé un objectif de «~zéro artificialisation nette~» (ZAN) à l’horizon 2050, avec une première étape consistant à diviser par deux la consommation d’espaces naturels, agricoles et forestiers sur la période 2021–2031 par rapport à la décennie précédente (Loi n° 2021-1104, 2021). Atteindre cet objectif suppose de pouvoir \textbf{mesurer} l’artificialisation de manière régulière, homogène et peu coûteuse, alors que les bases d’occupation du sol de référence ne sont mises à jour que tous les quelques ans.
+
+Les images satellites Sentinel-2, gratuites et disponibles tous les cinq jours depuis 2017 (Drusch et al., 2012), associées aux méthodes d’apprentissage profond pour la segmentation d’images (Ronneberger et al., 2015~; Zhu et al., 2017), constituent une piste prometteuse pour répondre à ce besoin.
+
+\subsection{Focale de l’analyse}
+
+L’analyse porte sur le \textbf{plateau de Saclay} et ses abords, dans le sud-ouest de l’Île-de-France (environ 40 × 37~km). Ce territoire a été choisi car il concentre un aménagement de grande ampleur — campus Paris-Saclay, nouveaux quartiers, chantier de la ligne 18 du métro — au contact de terres agricoles parmi les plus fertiles de la région et d’une banlieue dense. Il offre donc à la fois un phénomène visible à mesurer et un enjeu concret de conflit d’usage des sols.
+
+L’étude se concentre sur la classe \textbf{bâti} et sur les classes qu’elle remplace (cultures, prairies, forêt). Elle s’intéresse aussi à la \textbf{fiabilité de la mesure}~: un modèle entraîné sur une date peut-il être appliqué à d’autres dates sans produire de faux changements~? Cette question est centrale, car un indicateur d’artificialisation n’a de valeur que si les écarts mesurés reflètent de vrais changements au sol.
+
+\subsection{Questions de recherche}
+\begin{itemize}
+  \item Quelle surface a été artificialisée autour du plateau de Saclay entre 2017 et 2025, dans quelles communes, et aux dépens de quels types d’occupation du sol~?
+  \item Dans quelles conditions un modèle UNet entraîné sur une seule date peut-il être transféré à d’autres dates pour suivre l’évolution de l’occupation du sol~?
+  \item Quelle confiance peut-on accorder à l’indicateur d’artificialisation obtenu, notamment au regard des données officielles de consommation d’espaces, et quelles sont ses principales sources d’incertitude~?
+\end{itemize}
+
+\subsection{Présentation synthétique des méthodes}
+
+Trois images Sentinel-2 de mi-juillet (2017, 2021 et 2025) ont été sélectionnées automatiquement pour limiter la couverture nuageuse sur la zone. Un réseau UNet a été entraîné sur l’image de 2021 avec les labels ESA WorldCover 2021, puis évalué sur des zones géographiques non vues pendant l’entraînement. Le modèle a ensuite été appliqué aux trois dates, et l’artificialisation a été mesurée par les flux de pixels passés de «~non bâti~» à «~bâti~», après filtrage des détections peu fiables. Les résultats ont été contrôlés par photo-interprétation d’un échantillon de changements, puis ventilés par commune et comparés à la consommation d’espaces mesurée par le Cerema à partir des fichiers fonciers.
+
+\subsection{Hypothèses}
+
+La démarche est en partie exploratoire, mais trois hypothèses guident l’analyse~:
+\begin{itemize}
+  \item \textbf{H1} – L’artificialisation se concentre sur le plateau et se fait principalement aux dépens des terres agricoles, compte tenu de la nature des projets d’aménagement connus sur ce secteur.
+  \item \textbf{H2} – Un modèle entraîné sur une date ne se transfère correctement à d’autres dates que si les images sont comparables, car les conditions d’acquisition et l’état de la végétation varient d’une image à l’autre alors que le modèle n’en a vu qu’une.
+  \item \textbf{H3} – La classe «~prairies / autre~», hétérogène, sera la moins bien reconnue, car elle regroupe des surfaces aux signatures spectrales très différentes (pelouses, friches, sol nu).
+\end{itemize}
+
+La section suivante décrit les données mobilisées, leur traitement et le modèle utilisé pour tester ces hypothèses.
+
+\section{Méthodes}
+
+Cette section présente successivement les données utilisées et leur fiabilité, le traitement des anomalies rencontrées au cours du projet, la construction du modèle et des indicateurs, dont une estimation du carbone exposé et une comparaison avec les données officielles, puis les outils employés.
+
+\subsection{Sources des données}
+
+\subsubsection{Zone d’étude}
+
+La zone d’étude est un rectangle de 1,92° à 2,46° E et de 48,55° à 48,88° N, soit environ 1\,460~km². Elle englobe le plateau de Saclay, les vallées de la Bièvre et de l’Yvette ainsi qu’une partie de la petite couronne parisienne. Toutes les données ont été reprojetées dans le système UTM zone 31N (EPSG:32631) à une résolution de 10~m.
+
+\subsubsection{Images Sentinel-2}
+
+Les images proviennent de la mission Sentinel-2 du programme européen Copernicus (Drusch et al., 2012), au niveau L2A (réflectance de surface corrigée de l’atmosphère). Quatre bandes à 10~m ont été retenues~: bleu (B02), vert (B03), rouge (B04) et proche infrarouge (B08), ce dernier étant particulièrement discriminant pour la végétation. Les images ont été obtenues via le catalogue STAC du Microsoft Planetary Computer.
+
+Pour chaque année, les dates candidates ont été classées de la plus proche à la plus éloignée du 19 juillet (date de l’image d’entraînement), et la première date dont moins de 5~\% des pixels de la zone étaient nuageux a été retenue, la couverture nuageuse étant calculée sur la zone elle-même grâce à la couche de classification de scène (SCL). Les dates retenues sont le \textbf{18 juillet 2017}, le \textbf{19 juillet 2021} et le \textbf{1er juillet 2025}.
+
+\subsubsection{Labels ESA WorldCover}
+
+Les labels d’entraînement proviennent de la carte ESA WorldCover 2021 (Zanaga et al., 2022), qui couvre le monde entier à 10~m de résolution en onze classes. Elles ont été regroupées en cinq classes adaptées à la question de l’artificialisation (Tableau~\ref{tab:1}).
+
+\begin{table}[htbp]
+\centering
+\caption{Regroupement des classes WorldCover en cinq classes}\label{tab:1}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.3\linewidth}X}
+\toprule
+\textbf{Classe retenue} & \textbf{Classes WorldCover d’origine} \\
+\midrule
+Bâti & Built-up (50) \\
+Forêt / arbres & Tree cover (10), mangroves (95) \\
+Cultures & Cropland (40) \\
+Prairies / autre & Shrubland (20), grassland (30), bare (60), snow (70), wetland (90), moss (100) \\
+Eau & Permanent water (80) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Fiabilité des données}
+
+WorldCover n’est pas une vérité terrain~: c’est lui-même le produit d’un modèle de classification, dont la précision globale annoncée est d’environ 77~\% (Zanaga et al., 2022). L’inspection visuelle a confirmé un bruit important à l’échelle du pixel en zone pavillonnaire, où toits et jardins se mélangent à 10~m. Le modèle entraîné sur ces labels en apprend donc aussi les erreurs, ce qui plafonne la précision atteignable.
+
+La couche SCL, utilisée pour masquer les nuages, s’est également révélée imparfaite~: elle classe régulièrement la Seine en ombre de nuage et certaines surfaces très claires (pistes de l’aéroport d’Orly) en nuage. Ces zones ont donc été exclues à tort des calculs, ce qui réduit légèrement la surface analysée (environ 94~\% de la zone reste exploitable pour la comparaison 2017–2025).
+
+\subsection{Traitement des valeurs atypiques}
+
+Plusieurs anomalies ont été identifiées au fil du projet et traitées successivement~:
+\begin{itemize}
+  \item \textbf{Nuages et pixels vides.} Aucune date exploitable n’a été trouvée pour l’été 2024 (couverture nuageuse importante, moitié sud de la zone non couverte)~: l’année 2025 a été retenue à la place. Pour 2017, la seule date sans nuages était le 18 juin~; une date de juillet (le 18) avec 3~\% de nuages sur la zone a finalement été préférée, ses nuages et ombres étant masqués, avec une marge de 50~m, puis ignorés dans tous les calculs.
+  \item \textbf{Décalage radiométrique de 2022.} Depuis le 25 janvier 2022 (version 04.00 de la chaîne de traitement de l’ESA), une valeur de 1\,000 est ajoutée aux réflectances Sentinel-2 L2A. Sans correction, l’image de 2025 apparaissait systématiquement plus claire~; ce décalage a été retiré.
+  \item \textbf{Effet de saison.} L’image de juin 2017 montrait des champs de céréales encore verts, alors qu’ils sont jaunes ou moissonnés en juillet. Le modèle, entraîné sur juillet, y classait environ 12~\% de cultures contre 17 à 18~\% les autres années. Le choix d’une image du 18 juillet a résolu ce problème (18,8~\% de cultures).
+  \item \textbf{Différences radiométriques résiduelles.} Même à saison égale, les images diffèrent en luminosité et en contraste. Deux corrections ont été testées~: un \textbf{appariement d’histogrammes} (ajustement de la distribution de chaque bande sur celle de 2021) et une \textbf{augmentation radiométrique} pendant l’entraînement (gain, décalage et gamma aléatoires par bande). Seule la seconde a été conservée (voir Résultats).
+\end{itemize}
+
+\subsection{Indicateurs construits}
+
+\subsubsection{Préparation des données d’entraînement}
+\begin{itemize}
+  \item \textbf{Normalisation~:} chaque bande a été ramenée entre 0 et 1 à partir de ses percentiles 2~\% et 98~\%, calculés une seule fois sur l’image 2021 puis réutilisés à l’identique pour 2017 et 2025.
+  \item \textbf{Patches~:} l’image a été découpée en patches de 128 × 128 pixels (1,28~km), avec un recouvrement de 50~\% pour l’entraînement.
+  \item \textbf{Découpage géographique~:} la zone a été divisée en blocs de 5,12~km répartis aléatoirement entre entraînement (70~\%), validation (15~\%) et test (15~\%) (Figure~\ref{fig:2}). Un découpage aléatoire des patches aurait placé des patches voisins, très similaires, dans des ensembles différents, ce qui aurait surestimé les performances.
+  \item \textbf{Pondération des classes~:} les classes rares (eau, prairies) ont reçu un poids plus élevé dans la fonction de perte, proportionnel à l’inverse de la racine carrée de leur fréquence~; les pixels sans donnée ont reçu un poids nul.
+\end{itemize}
+
+\subsubsection{Modèle}
+
+Le modèle est un UNet (Ronneberger et al., 2015) à quatre niveaux d’encodage (32 à 512 filtres), avec normalisation par lots et un dropout de 0,1. Il a été entraîné avec l’optimiseur Adam (taux d’apprentissage initial de 10⁻³, réduit de moitié en cas de stagnation), une entropie croisée pondérée et une augmentation géométrique (rotations, symétries) et radiométrique des données. L’entraînement s’est arrêté automatiquement (early stopping) lorsque la perte de validation n’a plus progressé pendant dix époques. Pour prédire les images complètes, une fenêtre glissante avec recouvrement de 50~\% a été utilisée, les probabilités étant pondérées par une fenêtre de Hann pour éviter les effets de bord entre patches.
+
+\subsubsection{Indicateurs d’évaluation}
+
+La qualité du modèle a été mesurée sur le jeu de test par l’IoU (Intersection over Union) de chaque classe et sa moyenne (mIoU), le F1-score, la précision, le rappel et la matrice de confusion. L’accuracy seule a été écartée, car elle est trompeuse lorsque les classes sont déséquilibrées.
+
+\subsubsection{Indicateur d’artificialisation}
+
+Comparer les surfaces bâties totales d’une année à l’autre s’est révélé trop sensible aux différences d’acquisition. L’artificialisation a donc été mesurée par des \textbf{flux}, pixel par pixel, entre deux dates~:
+\begin{itemize}
+  \item \textbf{gains}~: pixels non bâtis à la première date et bâtis à la seconde~;
+  \item \textbf{pertes}~: pixels bâtis puis non bâtis. Ce flux étant quasi nul en réalité, les pertes détectées donnent un ordre de grandeur du \textbf{bruit} de la méthode~;
+  \item \textbf{artificialisation nette}~: gains − pertes, exprimée en hectares et en hectares par an, unité utilisée pour le suivi de l’objectif ZAN.
+\end{itemize}
+
+Trois filtres limitent les faux changements~: exclusion des pixels sans donnée et d’une bande de 30~m autour~; seuil de confiance (probabilité maximale du modèle ≥ 0,7 aux deux dates)~; surface minimale de 0,5~ha par tache de changement. L’origine des surfaces artificialisées a été obtenue à partir de la classe prédite en 2017, et la sensibilité du résultat aux seuils a été testée (confiance de 0,5 à 0,9, surface minimale de 0 à 1~ha).
+
+\subsubsection{Validation par photo-interprétation}
+
+Aucune donnée de référence indépendante n’étant disponible pour les deux dates, 30 taches «~devenues bâties~» ont été tirées au hasard avec une probabilité proportionnelle à leur surface, puis examinées visuellement sur les images 2017 et 2025. Chacune a été classée en vrai changement, faux changement ou cas indécidable, ce qui permet d’estimer la précision de la détection en surface.
+
+\subsubsection{Carbone exposé par l’artificialisation}
+
+Pour relier l’indicateur au climat, le stock de carbone exposé a été estimé en multipliant les surfaces devenues bâties entre 2017 et 2025, selon leur classe d’origine, par les stocks moyens nationaux publiés par le SDES (2026), qui incluent le sol et la biomasse~: environ 170~tC/ha pour la forêt et 62~tC/ha pour les autres écosystèmes, appliqués ici aux cultures et aux prairies. La conversion en CO₂ utilise le rapport des masses molaires (44/12). Il s’agit d’un majorant~: une partie du carbone du sol subsiste sous les surfaces artificialisées et dans les jardins (Béchet et al., 2017), et les valeurs nationales ne tiennent pas compte des conditions locales.
+
+\subsubsection{Déclinaison territoriale et comparaison externe}
+
+Pour donner une signification territoriale à l’indicateur, les flux filtrés ont été ventilés par commune, échelle à laquelle l’objectif ZAN s’applique à travers les documents d’urbanisme (PLU et PLUi), puis agrégés par intercommunalité. Les contours communaux proviennent d’IGN Admin Express (IGN, 2018)~; les trois fusions de communes intervenues depuis (Courcouronnes, Fourqueux et Rocquencourt) ont été reportées. Chaque pixel est affecté à la commune qui contient son centre. Seules les communes dont au moins 90~\% de la surface est analysée sont interprétées, et seules les intercommunalités entièrement comprises dans la zone sont comparées.
+
+Les résultats ont été confrontés à la consommation d’espaces naturels, agricoles et forestiers (NAF) publiée par le Cerema à partir des fichiers fonciers, qui sert de référence pour le suivi de l’objectif ZAN (Cerema, 2026). La période retenue va du 1er janvier 2017 au 1er janvier 2025, la plus proche des dates des images. Les deux mesures ne portent pas sur le même objet~: le Cerema compte la surface entière des parcelles cadastrales passées d’un usage NAF à un usage urbanisé, jardins et parkings compris, lorsque le changement apparaît dans les fichiers fonciers, c’est-à-dire en général après l’achèvement des constructions~; le modèle détecte quant à lui l’apparition de surfaces d’apparence bâtie. La comparaison vise donc l’ordre de grandeur et la cohérence spatiale, et non l’égalité des chiffres. L’accord entre les deux classements communaux a été mesuré par le coefficient de corrélation de rang de Spearman, adapté à des distributions très asymétriques.
+
+\subsection{Outils utilisés}
+
+Les analyses ont été réalisées en Python 3.11. Les principaux packages sont~: pystac-client, planetary-computer et odc-stac (accès aux images), rasterio et rioxarray (rasters géoréférencés), NumPy et OpenCV (traitements, filtrage morphologique), TensorFlow 2.18 et Keras (modèle UNet, accéléré sur le GPU d’un Apple M4 Max via tensorflow-metal) et Matplotlib (figures), ainsi que pandas et GeoPandas pour l’analyse par commune. Le code est organisé en quatre notebooks Jupyter~: données, entraînement, prédiction et indicateurs. Ils sont disponibles sur le dépôt GitHub~: github.com/maximilien-muller1/unet-artificialisation-saclay.
+
+\section{Résultats}
+
+\subsection{Introduction de la section}
+
+Le modèle reconnaît correctement les principales occupations du sol (mIoU de 0,73), mais son application à d’autres dates n’a donné des résultats cohérents qu’après avoir aligné la saison des images et rendu le modèle robuste aux variations radiométriques. Mesurée par flux de pixels, l’artificialisation atteint environ 275~ha entre 2017 et 2025, soit 34~ha par an. La photo-interprétation confirme 88~\% des détections, et près de la moitié des surfaces artificialisées étaient boisées. Le chiffre total reste toutefois sensible aux seuils de filtrage. Ventilée par commune, l’artificialisation se concentre sur quelques secteurs, et ne représente qu’environ un quart de la consommation d’espaces recensée par le Cerema, avec laquelle elle est modérément corrélée.
+
+\subsection{Un territoire contrasté entre ville dense, plateaux agricoles et vallées boisées}
+
+La Figure~\ref{fig:1} présente les trois images retenues et les labels WorldCover 2021. Le bâti dense se concentre au nord-est (Paris et petite couronne), les cultures occupent les plateaux et la forêt les vallées et les grands massifs. Les zones masquées pour nuages, qui représentent 3~\% de l’image de 2017, y apparaissent en noir.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\linewidth]{figures/fig01.png}
+\caption{Un territoire contrasté~: images Sentinel-2 retenues (18/07/2017, 19/07/2021, 01/07/2025) et occupation du sol WorldCover 2021 en cinq classes}\label{fig:1}
+\end{figure}
+
+Le découpage géographique (Figure~\ref{fig:2}) répartit les blocs de validation et de test dans des paysages variés~: tissu urbain dense, zones agricoles et forêts. Il en résulte 1\,666 patches d’entraînement, 112 de validation et 128 de test.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\linewidth]{figures/fig02.png}
+\caption{Des blocs de validation et de test répartis dans des paysages variés (blocs de 5~km)}\label{fig:2}
+\end{figure}
+
+\subsection{Un modèle fiable pour le bâti, moins pour les prairies}
+
+L’entraînement s’est arrêté après 55~époques (1~h 48 sur Apple M4 Max). La Figure~\ref{fig:3} montre l’évolution de la perte. Durant les premières époques, la performance en validation était très faible avant de remonter brutalement. Un premier entraînement de 10~époques atteignait déjà une mIoU de 0,715, contre 0,726 pour l’entraînement complet, soit un gain d’environ un point.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig03.png}
+\caption{Une performance en validation instable au début, puis stabilisée (perte et accuracy par époque)}\label{fig:3}
+\end{figure}
+
+Sur le jeu de test, le modèle atteint une mIoU de 0,73 et une accuracy globale de 0,87 (Tableau~\ref{tab:2}). Le bâti obtient une IoU de 0,80 avec un rappel de 0,93. Conformément à H3, la classe «~prairies / autre~» est la moins bien reconnue (IoU de 0,49)~; la matrice de confusion (Figure~\ref{fig:4}) montre qu’elle est surtout confondue avec la forêt (16~\% des pixels) et les cultures (11~\%). L’eau présente un rappel élevé (0,95) mais une précision plus faible (0,72), le modèle classant comme eau certaines ombres et toitures sombres.
+
+\begin{table}[htbp]
+\centering
+\caption{Des performances élevées sauf pour les prairies (jeu de test)}\label{tab:2}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xcccc}
+\toprule
+\textbf{Classe} & \textbf{IoU} & \textbf{F1} & \textbf{Précision} & \textbf{Rappel} \\
+\midrule
+Bâti & 0,80 & 0,89 & 0,86 & 0,93 \\
+Forêt / arbres & 0,81 & 0,89 & 0,91 & 0,88 \\
+Cultures & 0,83 & 0,91 & 0,93 & 0,89 \\
+Prairies / autre & 0,49 & 0,66 & 0,67 & 0,65 \\
+Eau & 0,69 & 0,82 & 0,72 & 0,95 \\
+Moyenne (mIoU) & 0,73 &  &  &  \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\linewidth]{figures/fig04.png}
+\caption{Les prairies, classe la plus souvent confondue avec la forêt et les cultures (matrice de confusion du jeu de test, normalisée par ligne)}\label{fig:4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/fig05.png}
+\caption{Des prédictions plus lisses que les labels WorldCover (exemples du jeu de test~: image 2021, labels, prédiction)}\label{fig:5}
+\end{figure}
+
+Les prédictions sont visuellement plus lisses que les labels WorldCover (Figure~\ref{fig:5}). Sur l’ensemble du jeu de test, 87~\% des pixels sont classés comme dans WorldCover.
+
+\subsection{Des faux changements massifs lorsque les images ne sont pas comparables}
+
+Le Tableau~\ref{tab:3} compare la répartition des classes prédites selon les configurations testées. Avec le premier modèle et l’image de juin 2017, la part d’eau triple en 2017 (4,9~\% contre 1,5~\% en 2021) alors que les surfaces en eau sont stables, et le bâti passe de 24,6~\% à 34,9~\% entre 2017 et 2025, soit environ 150~km² en huit ans. L’appariement d’histogrammes corrige l’eau mais inverse le biais~: le bâti de 2017 dépasse alors celui de 2025. L’augmentation radiométrique supprime les fausses détections d’eau sans correction des images, et le remplacement de l’image de juin par celle de juillet ramène les cultures de 2017 au niveau des autres années.
+
+\begin{table}[htbp]
+\centering
+\caption{Des parts de bâti instables selon la configuration de traitement (part de la zone prédite, en \%)}\label{tab:3}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xccccc}
+\toprule
+\textbf{Configuration} & \textbf{Bâti 2017} & \textbf{Bâti 2021} & \textbf{Bâti 2025} & \textbf{Cultures 2017} & \textbf{Eau 2017} \\
+\midrule
+Modèle initial, image de juin 2017 & 24,6 & 30,6 & 34,9 & 21,8 & 4,9 \\
++ appariement d’histogrammes & 35,3 & 30,6 & 30,7 & 17,3 & 1,4 \\
+Augm. radiométrique + appariement & 34,4 & 30,6 & 31,3 & 10,0 & 1,3 \\
+Augm. radiométrique, sans appariement & 30,4 & 30,6 & 33,1 & 11,9 & 1,5 \\
+Idem, image du 18/07/2017 (retenu) & 30,4 & 30,6 & 33,1 & 18,8 & 1,6 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Même dans la configuration retenue, les totaux restent fragiles~: le bâti ne progresse pas entre 2017 et 2021, période pourtant marquée par d’importants chantiers, et la hausse de 2,5 points entre 2021 et 2025 représente environ 36~km². Sur les cartes prédites (Figure~\ref{fig:6}), le bâti occupe entre 30 et 33~\% de la zone selon l’année et la forêt environ 40~\%. L’inspection de ces cartes et du zoom sur le campus (Figure~\ref{fig:7}) montre que ces écarts proviennent en partie de quartiers pavillonnaires inchangés, classés un peu plus souvent en bâti en 2025.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\linewidth]{figures/fig06.png}
+\caption{Une occupation du sol stable dans ses grandes lignes entre 2017 et 2025 (cartes prédites)}\label{fig:6}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/fig07.png}
+\caption{La conversion de parcelles agricoles en quartier bâti sur le campus Paris-Saclay (images et prédictions 2017 et 2025)}\label{fig:7}
+\end{figure}
+
+Sur le secteur du campus (Figure~\ref{fig:7}, fenêtre de 4~km de côté), le modèle détecte nettement la conversion de parcelles agricoles en un quartier bâti, une emprise linéaire correspondant au tracé de la ligne 18 et de nouveaux bassins de rétention.
+
+\subsection{Environ 275~ha artificialisés en huit ans}
+
+\subsubsection{Un signal faible, noyé dans le bruit avant filtrage}
+
+La simple comparaison pixel par pixel des cartes de 2017 et 2025 donne 5\,604~ha de gains et 2\,671~ha de pertes de bâti, des valeurs dominées par le bruit. Après filtrage, il reste 335~ha de gains et 60~ha de pertes, soit une \textbf{artificialisation nette de 275~ha en huit ans (34~ha par an)}, ce qui représente 0,6~\% de la surface bâtie de 2017 (Tableau~\ref{tab:4}). Les deux sous-périodes donnent des ordres de grandeur cohérents (161~ha puis 76~ha). Les pertes résiduelles, qui correspondent pour l’essentiel à du bruit, représentent environ 18~\% des gains.
+
+\begin{table}[htbp]
+\centering
+\caption{Le filtrage élimine l’essentiel du bruit (flux de bâti avant et après filtrage~: confiance ≥ 0,7, taches ≥ 0,5~ha)}\label{tab:4}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xcccccc}
+\toprule
+\textbf{Période} & \textbf{Gains bruts} & \textbf{Pertes brutes} & \textbf{Gains filtrés} & \textbf{Pertes filtrées} & \textbf{Net} & \textbf{Net par an} \\
+\midrule
+2017 → 2021 & 3\,921~ha & 4\,462~ha & 190~ha & 29~ha & 161~ha & 40~ha \\
+2021 → 2025 & 7\,217~ha & 3\,479~ha & 159~ha & 82~ha & 76~ha & 19~ha \\
+2017 → 2025 & 5\,604~ha & 2\,671~ha & 335~ha & 60~ha & 275~ha & 34~ha \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La carte des changements (Figure~\ref{fig:8}) montre que les 252 taches retenues sont dispersées sur l’ensemble de la zone, avec des concentrations au sud-est (zones d’activité) et sur le plateau~; les trois plus grandes dépassent 10~ha. Les zones blanches correspondent aux pixels exclus (nuages de 2017, mais aussi la Seine et les pistes d’Orly, masquées à tort par la couche SCL). Sur le campus (Figure~\ref{fig:9}), l’essentiel des changements apparaît dès 2017–2021, avec 6~ha devenus bâtis contre moins de 1~ha sur 2021–2025~: en juillet 2017, une partie des terrains était déjà en chantier et classée en bâti par le modèle.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig08_changements.png}
+\caption{Des surfaces artificialisées dispersées, avec des concentrations au sud-est (taches de changement 2017 → 2025 après filtrage, en cercles proportionnels à leur surface)}\label{fig:8}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\linewidth]{figures/fig09_campus.png}
+\caption{Sur le campus, l’essentiel des changements dès 2017–2021 (pixels devenus bâtis par période, fenêtre de 4~km)}\label{fig:9}
+\end{figure}
+
+\subsubsection{Près de la moitié des surfaces artificialisées étaient boisées}
+
+Sur les 335~ha de gains entre 2017 et 2025, 156~ha (47~\%) étaient classés en forêt ou arbres en 2017, 96~ha (29~\%) en prairies ou autre, 77~ha (23~\%) en cultures et 6~ha (2~\%) en eau (Tableau~\ref{tab:5}).
+
+\begin{table}[htbp]
+\centering
+\caption{Une artificialisation surtout aux dépens de la forêt (classe en 2017 des surfaces devenues bâties en 2025 et photo-interprétation)}\label{tab:5}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xccc}
+\toprule
+\textbf{Classe en 2017} & \textbf{Surface} & \textbf{Part} & \textbf{Vignettes~: vrai / faux / indécis} \\
+\midrule
+Forêt / arbres & 156~ha & 47~\% & 13 / 1 / 4 \\
+Prairies / autre & 96~ha & 29~\% & 2 / 1 / 1 \\
+Cultures & 77~ha & 23~\% & 7 / 0 / 0 \\
+Eau & 6~ha & 2~\% & 0 / 1 / 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Un stock de carbone exposé surtout porté par la forêt}
+
+Appliqués aux surfaces du Tableau~\ref{tab:5}, les stocks moyens de référence donnent environ 27\,000~tC pour les 156~ha d’origine forestière et 11\,000~tC pour les 173~ha de cultures et de prairies, soit environ 37\,000~tC au total, l’équivalent de 140\,000~t de CO₂. La forêt représente ainsi moins de la moitié des surfaces artificialisées mais plus des deux tiers du carbone exposé (71~\%).
+
+\subsubsection{Un total très dépendant des seuils de filtrage}
+
+La Figure~\ref{fig:10} montre que le résultat dépend fortement des seuils choisis. Avec une surface minimale de 0,5~ha, l’artificialisation nette varie d’environ 970~ha (seuil de confiance de 0,5) à environ 60~ha (seuil de 0,9). Pour un seuil de 0,7, elle varie de 180~ha à 400~ha selon la surface minimale (de 1~ha à 0,25~ha).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/fig10.png}
+\caption{Un résultat qui varie d’un ordre de grandeur selon le seuil de confiance (gains et artificialisation nette 2017 → 2025)}\label{fig:10}
+\end{figure}
+
+\subsubsection{Des détections confirmées dans près de neuf cas sur dix}
+
+Sur les 30 taches examinées (Figure~\ref{fig:11}), 22 correspondent à de vrais changements (constructions, chantiers, entrepôts, lotissements, nouvelles pistes, centrale solaire), 3 à des erreurs (dont une sur la Seine) et 5 n’ont pas pu être tranchées. La \textbf{précision estimée est de 88~\%} (22 sur 25 jugées~; intervalle de confiance à 95~\%~: 75 à 100~\%). Appliquée aux gains filtrés, elle conduit à environ 295~ha de surfaces réellement artificialisées. Toutes les taches issues de cultures sont de vrais changements, et 13 des 14 taches issues de la forêt jugées sont également confirmées.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/fig11_validation.png}
+\caption{Des détections majoritairement confirmées~: huit des trente vignettes de validation (environ 600~m de côté), tache détectée entourée en rouge sur les images 2017 et 2025}\label{fig:11}
+\end{figure}
+
+\subsubsection{Une hausse continue de la surface bâtie}
+
+La Figure~\ref{fig:12} rassemble l’indicateur retenu sous la forme d’une évolution en pourcentage. Par rapport à la surface bâtie de 2017 (environ 42\,700~ha sur la zone analysée), l’artificialisation nette atteint +0,38~\% en 2021 (161~ha) et +0,64~\% en 2025 (275~ha). Chaque point est obtenu en comparant directement la carte de l’année concernée à celle de 2017~: le point de 2025 n’est donc pas la somme des deux sous-périodes du Tableau~\ref{tab:4}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/fig12.png}
+\caption{Une hausse continue de la surface bâtie depuis 2017, en pourcentage du bâti de 2017 (barre~: sensibilité aux seuils)}\label{fig:12}
+\end{figure}
+
+La pente est plus forte entre 2017 et 2021 qu’entre 2021 et 2025. L’écart entre les deux rythmes est toutefois du même ordre que l’incertitude liée aux seuils de filtrage, représentée par la barre d’erreur (+0,42~\% à +0,94~\%).
+
+\subsection{Une artificialisation concentrée sur quelques communes}
+
+\subsubsection{Le sud-est de la zone en tête, le plateau en retrait}
+
+Les 147 communes analysées sur au moins 90~\% de leur surface regroupent 79~\% des gains de bâti filtrés. L’artificialisation y est très inégalement répartie (Figure~\ref{fig:13})~: dix communes représentent 54~\% du total. Les valeurs les plus fortes se situent au sud-est, autour de l’ancienne base aérienne 217 (Le Plessis-Pâté, 21~ha~; Brétigny-sur-Orge, 16~ha), à Marcoussis (18~ha) et à Massy (14~ha). Les communes du cœur du plateau, Saclay (1,1~ha) et Gif-sur-Yvette (2,6~ha), apparaissent au contraire peu artificialisées sur la période, comme le secteur du campus (Figure~\ref{fig:9}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.76\linewidth]{figures/fig13.png}
+\caption{Une artificialisation concentrée au sud-est de la zone (artificialisation nette 2017 → 2025 par commune~; hachures~: communes analysées sur moins de 90~\% de leur surface)}\label{fig:13}
+\end{figure}
+
+\subsubsection{Une localisation cohérente avec les données officielles, mais des surfaces sous-estimées}
+
+Sur ces 147 communes, l’artificialisation nette mesurée atteint 243~ha, contre 901~ha de consommation d’espaces NAF selon le Cerema entre 2017 et 2024, soit environ 27~\%. Les deux classements communaux sont modérément corrélés (ρ de Spearman = 0,49, p < 0,001~; Figure~\ref{fig:14}). La méthode localise bien les communes concernées~: sur les 26 communes ayant consommé au moins 10~ha selon le Cerema, 25 comptent au moins une tache détectée. Elle sous-estime en revanche fortement les surfaces, et de façon très variable selon les territoires.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/fig14.png}
+\caption{Des communes bien localisées mais des surfaces sous-estimées par rapport au Cerema (147 communes analysées sur au moins 90~\% de leur surface~; pointillés~: égalité des deux mesures)}\label{fig:14}
+\end{figure}
+
+Les écarts les plus forts concernent Saclay (1~ha contre 53~ha), Trappes (1~ha contre 48~ha), Gif-sur-Yvette (3~ha contre 43~ha) et Palaiseau (10~ha contre 47~ha), où la consommation recensée par le Cerema relève surtout de l’activité économique. À l’inverse, quelques communes déjà très urbanisées, comme Versailles (9~ha contre 2~ha) ou Châtenay-Malabry (8~ha contre 1~ha), présentent davantage de bâti détecté que de consommation NAF recensée.
+
+À l’échelle intercommunale (Tableau~\ref{tab:6}), le rapport entre les deux mesures varie d’un facteur dix~: il est le plus faible dans les territoires ruraux et boisés de la Haute Vallée de Chevreuse et du Pays de Limours (5 à 9~\%), et le plus élevé dans l’agglomération dense de Versailles Grand Parc (58~\%).
+
+\begin{table}[htbp]
+\centering
+\caption{Un écart au Cerema qui varie d’un facteur dix selon les intercommunalités (intercommunalités entièrement comprises dans la zone)}\label{tab:6}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\centering\arraybackslash}p{1.6cm}>{\centering\arraybackslash}p{1.6cm}>{\centering\arraybackslash}p{1.6cm}>{\centering\arraybackslash}p{1.6cm}>{\centering\arraybackslash}p{1.6cm}}
+\toprule
+\textbf{Intercommunalité} & \textbf{Communes} & \textbf{Surface analysée} & \textbf{Cette étude 2017 → 2025} & \textbf{Cerema 2017–2024} & \textbf{Rapport} \\
+\midrule
+CA Communauté Paris-Saclay & 27 & 93~\% & 78~ha & 414~ha & 19~\% \\
+CA Cœur d’Essonne Agglomération & 21 & 94~\% & 76~ha & 271~ha & 28~\% \\
+CA Saint-Quentin-en-Yvelines & 12 & 93~\% & 31~ha & 98~ha & 31~\% \\
+CA Versailles Grand Parc & 18 & 99~\% & 21~ha & 37~ha & 58~\% \\
+CC du Pays de Limours & 14 & 95~\% & 5~ha & 49~ha & 9~\% \\
+CC de la Haute Vallée de Chevreuse & 10 & 97~\% & 1~ha & 13~ha & 5~\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Discussion}
+
+\subsection{Annonce de la structure}
+
+La discussion revient d’abord sur l’ampleur et l’origine de l’artificialisation mesurée, qui contredit en partie l’hypothèse H1. Elle analyse ensuite les conditions du transfert d’un modèle d’une date à l’autre (H2). Elle examine enfin la fiabilité de l’indicateur obtenu, avant de présenter les limites du travail et des perspectives.
+
+\subsection{Interprétation 1~: une artificialisation diffuse, qui touche autant les espaces boisés que les terres agricoles}
+
+L’hypothèse H1 n’est que partiellement vérifiée. Les grands chantiers du plateau sont bien détectés, mais l’artificialisation mesurée est dispersée sur toute la zone, et près de la moitié des surfaces artificialisées étaient boisées en 2017, contre moins d’un quart cultivées. Cette proportion pourrait être un artefact, la confusion entre arbres de jardin et toits étant fréquente à 10~m. La photo-interprétation ne va cependant pas dans ce sens~: la quasi-totalité des taches issues de la forêt correspondent à de vrais changements (parcs et bosquets urbains construits, lisières défrichées pour des zones d’activité, nouvelles pistes dans l’autodrome de Montlhéry). Dans une banlieue déjà dense, l’urbanisation se fait donc aussi par comblement des espaces verts résiduels, et pas seulement en extension sur les terres agricoles. Le plateau n’est pas non plus le principal foyer~: à l’échelle communale, les plus fortes valeurs se trouvent au sud-est, autour de l’ancienne base aérienne 217 reconvertie en zones d’activités (Figure~\ref{fig:13}). Cela concorde avec les données du Cerema, où l’activité économique représente plus de la moitié de la consommation d’espaces des communes étudiées. Cette origine forestière a aussi une portée climatique~: un hectare de forêt stocke près de trois fois plus de carbone qu’un hectare de culture, si bien que la forêt concentre plus des deux tiers du carbone exposé alors qu’elle ne représente qu’un peu moins de la moitié des surfaces. Elle prive aussi la banlieue d’espaces qui la rafraîchissent pendant les canicules. Pour limiter l’impact climatique de l’artificialisation, préserver les boisements urbains résiduels apparaît donc au moins aussi important que limiter la consommation de terres agricoles.
+
+Par ailleurs, une large part de l’aménagement du campus était déjà engagée en 2017~: les terrains en chantier étaient déjà classés en bâti par le modèle. Pour un modèle fondé sur l’apparence des surfaces, l’artificialisation commence au terrassement, et non à la livraison des bâtiments, ce qui explique que le campus pèse moins que prévu dans le bilan 2017–2025. C’est aussi l’explication la plus probable de la pente plus forte observée entre 2017 et 2021 (Figure~\ref{fig:12}), même si l’écart entre les deux périodes reste du même ordre que l’incertitude liée aux seuils~: les résultats montrent surtout une artificialisation continue, plutôt qu’un ralentissement démontré.
+
+\subsection{Interprétation 2~: le transfert entre dates exige des images comparables et un modèle robuste}
+
+Les résultats confirment H2. Appliqué naïvement, le modèle surestimait le bâti d’environ 150~km² et triplait la surface en eau. Deux causes distinctes ont été identifiées. La première est \textbf{phénologique}~: en juin, les céréales encore vertes ne ressemblent pas aux champs jaunes de juillet sur lesquels le modèle a appris. Aucune correction des couleurs ne peut compenser un état différent de la végétation~: seule une image de même stade, ici à un jour près de la date d’entraînement, a résolu le problème. La seconde est \textbf{radiométrique} (luminosité, contraste)~: la corriger sur les images par appariement d’histogrammes a échoué, car cette méthode suppose une composition du paysage identique entre les dates et déforme les autres classes. Rendre le modèle insensible à ces variations par augmentation de données a été plus efficace.
+
+Pour un suivi opérationnel de l’artificialisation, il en découle deux recommandations~: choisir des images au même stade de végétation que l’image d’entraînement, et intégrer la variabilité radiométrique dès l’entraînement, plutôt que de chercher à corriger les images a posteriori.
+
+\subsection{Interprétation 3~: un indicateur fiable pour localiser, plus incertain pour quantifier}
+
+Les surfaces totales par classe se sont révélées trop sensibles aux différences d’acquisition pour mesurer l’artificialisation~: une variation de quelques points sur 1\,460~km² représente des dizaines de km², bien plus que les changements réels. C’est ce qui a justifié le passage à une mesure par flux filtrés, beaucoup plus robuste, et la photo-interprétation montre que les changements qu’elle retient sont presque tous réels. L’incertitude porte donc moins sur la nature des changements détectés que sur leur exhaustivité~: la forte dépendance aux seuils (Figure~\ref{fig:10}) signifie qu’un filtrage strict élimine aussi de vrais changements, notamment les petites constructions. Le total de 275~ha doit donc être lu comme un ordre de grandeur, de quelques centaines d’hectares, plutôt que comme une valeur exacte. La précision a été estimée, mais pas le rappel, c’est-à-dire la part des vrais changements effectivement détectés.
+
+La comparaison avec le Cerema en donne un ordre de grandeur~: la méthode retrouve environ un quart des surfaces consommées. Trois facteurs expliquent cet écart. D’abord, le Cerema compte la parcelle entière, avec ses jardins, voiries internes et parkings, alors que le modèle ne retient que les surfaces d’apparence bâtie, et que le filtrage élimine les petites taches. Ensuite, les deux mesures ne sont pas datées de la même façon~: un terrain en chantier en juillet 2017 est déjà «~bâti~» pour le modèle, mais n’est en général compté par le Cerema qu’une fois les constructions achevées, ce qui explique sans doute les écarts sur le plateau, où une grande partie des travaux avait commencé avant 2017. Enfin, l’écart le plus fort dans les territoires ruraux et boisés suggère que l’habitat diffus, en petites parcelles souvent sous les arbres, échappe à une détection à 10~m. Inversement, le modèle détecte dans les communes denses des constructions sur des terrains déjà urbanisés (densification, reconstruction), que le Cerema ne compte pas comme consommation d’espaces NAF.
+
+L’indicateur produit est donc complémentaire des données officielles plutôt que substituable~: il ne permet pas de suivre les objectifs chiffrés du ZAN, mais il permet de repérer rapidement, sans attendre la mise à jour des fichiers fonciers, les secteurs où l’occupation du sol change.
+
+Conformément à H3, la classe «~prairies / autre~» reste la moins bien reconnue, du fait de son hétérogénéité. Le lissage des prédictions par rapport aux labels (Figure~\ref{fig:5}) montre que le réseau exploite le contexte spatial autour de chaque pixel. Plus fondamentalement, le modèle reproduit WorldCover, dont la précision est d’environ 77~\%~: les métriques mesurent l’accord avec un autre modèle plutôt qu’avec la réalité, ce qui explique le faible gain apporté par un entraînement plus long. La remontée brutale de la performance en validation après les premières époques (Figure~\ref{fig:3}) est quant à elle probablement liée au temps de stabilisation des statistiques de normalisation par lots.
+
+\subsection{Limites du travail}
+\begin{itemize}
+  \item \textbf{Pas de vérité terrain indépendante~:} la validation repose sur 30 taches photo-interprétées sur les mêmes images Sentinel-2 à 10~m que celles utilisées par le modèle, et par l’auteur de l’étude lui-même, ce qui n’en fait pas un contrôle indépendant. L’échantillon donne de plus un intervalle de confiance large et ne permet pas d’estimer les changements manqués~; la comparaison avec le Cerema en donne une idée, mais repose sur une définition différente de l’artificialisation.
+  \item \textbf{Sensibilité aux seuils~:} l’indicateur varie d’un facteur important selon les paramètres de filtrage, choisis de façon raisonnée mais en partie arbitraire.
+  \item \textbf{Labels d’une seule date~:} le modèle n’a jamais vu les conditions d’acquisition de 2017 et 2025~; une seule image par année rend aussi le résultat sensible à l’état ponctuel de la végétation.
+  \item \textbf{Masquage imparfait~:} la couche SCL exclut à tort la Seine et les pistes d’Orly, et environ 6~\% de la zone n’est pas analysée sur la période 2017–2025. Les contours communaux datent de 2018 et sont simplifiés, et les données du Cerema sont décalées d’environ six mois par rapport aux images.
+  \item \textbf{Résolution de 10~m~:} en zone pavillonnaire, un même pixel mélange souvent toit et jardin, ce qui explique l’essentiel des pertes résiduelles, de l’ordre d’un cinquième des gains~; par ailleurs, les constructions de moins de 0,5~ha sont exclues par le filtrage, alors qu’elles forment une grande partie de l’habitat diffus.
+  \item \textbf{Définition de l’artificialisation~:} la classe «~bâti~» de WorldCover ne correspond pas exactement à la définition réglementaire. Une centrale solaire au sol, détectée ici, n’est par exemple pas toujours comptée comme artificialisée.
+\end{itemize}
+
+\subsection{Perspectives}
+\begin{itemize}
+  \item Valider les résultats avec une base de référence plus fine, comme l’OCS GE de l’IGN, utilisée dans le tutoriel du cours, et estimer le rappel sur un échantillon de points tirés au hasard.
+  \item Utiliser des composites temporels (médiane des images d’une même saison) plutôt qu’une seule image par année, pour réduire l’effet des nuages et de l’état ponctuel de la végétation.
+  \item Entraîner le modèle sur plusieurs dates, ou adopter une approche de détection de changements entraînée directement sur des paires d’images.
+  \item Tester un encodeur pré-entraîné et ajouter les bandes infrarouges moyennes de Sentinel-2, utiles pour distinguer le bâti du sol nu.
+  \item Étendre l’analyse à l’ensemble de l’Île-de-France pour comparer les territoires au regard de l’objectif ZAN.
+\end{itemize}
+
+\section{Conclusion}
+
+Ce travail visait à mesurer l’artificialisation autour du plateau de Saclay entre 2017 et 2025 à partir d’images Sentinel-2 et d’un réseau UNet entraîné sur WorldCover. Le modèle reconnaît correctement les principales occupations du sol, mais son application à d’autres dates n’est devenue fiable qu’en choisissant des images de même saison et en rendant le modèle robuste aux variations radiométriques. Mesurée par flux de pixels filtrés, l’artificialisation atteint environ 275~ha en huit ans, soit une trentaine d’hectares par an, et près de neuf détections sur dix sont confirmées par photo-interprétation. Contrairement à l’hypothèse initiale, près de la moitié de ces surfaces étaient boisées, ce qui traduit une densification des espaces verts résiduels de la banlieue autant qu’une extension sur les terres agricoles~; du point de vue climatique, c’est la perte de ces espaces boisés qui pèse le plus dans le carbone exposé. À l’échelle communale, cette artificialisation se concentre sur quelques secteurs, en particulier au sud-est de la zone, autour de l’ancienne base aérienne 217. Comparée aux données officielles du Cerema, la mesure est cohérente dans sa localisation mais n’en retrouve qu’environ un quart, du fait de définitions différentes et des limites d’une détection à 10~m, et le chiffre total reste sensible aux seuils de filtrage. La méthode est donc utile pour repérer rapidement les secteurs qui changent, mais elle ne peut pas remplacer les données cadastrales dans le suivi chiffré de l’objectif ZAN.
+
+\section{Déclaration d’utilisation de l’IA générative}
+
+Ce travail a été réalisé avec l’aide d’un outil d’IA générative, utilisé sous la supervision de l’auteur, qui en a vérifié les apports et assume l’ensemble du contenu de ce rapport.
+
+\section{Références}
+\begin{list}{}{\leftmargin=1.2cm \itemindent=-1.2cm \itemsep=4pt}
+\item Béchet, B., Le Bissonnais, Y., Ruas, A. et al. (2017). \emph{Sols artificialisés et processus d’artificialisation des sols~: déterminants, impacts et leviers d’action} [Rapport d’expertise scientifique collective]. Ifsttar~; Inra. \url{https://hal.inrae.fr/hal-01687919}
+\item Cerema. (2026). \emph{Consommation d’espaces naturels, agricoles et forestiers du 1er janvier 2011 au 1er janvier 2025} [Jeu de données]. data.gouv.fr. \url{https://www.data.gouv.fr/fr/datasets/6a01b9280dd2d45907e5fc61/}
+\item Drusch, M., Del Bello, U., Carlier, S., Colin, O., Fernandez, V., Gascon, F., Hoersch, B., Isola, C., Laberinti, P., Martimort, P., Meygret, A., Spoto, F., Sy, O., Marchese, F. et Bargellini, P. (2012). Sentinel-2: ESA’s optical high-resolution mission for GMES operational services. \emph{Remote Sensing of Environment, 120}, 25–36. \url{https://doi.org/10.1016/j.rse.2011.11.026}
+\item IGN. (2018). \emph{ADMIN EXPRESS COG, édition 2018} [Jeu de données~; version simplifiée diffusée par G. David, france-geojson]. \url{https://github.com/gregoiredavid/france-geojson}
+\item Loi n° 2021-1104 du 22 août 2021 portant lutte contre le dérèglement climatique et renforcement de la résilience face à ses effets. (2021). \emph{Journal officiel de la République française}.
+\item Microsoft. (s. d.). \emph{Microsoft Planetary Computer}. \url{https://planetarycomputer.microsoft.com}
+\item Oke, T. R. (1982). The energetic basis of the urban heat island. \emph{Quarterly Journal of the Royal Meteorological Society, 108}(455), 1–24. \url{https://doi.org/10.1002/qj.49710845502}
+\item Ronneberger, O., Fischer, P. et Brox, T. (2015). U-Net: Convolutional networks for biomedical image segmentation. Dans \emph{Medical Image Computing and Computer-Assisted Intervention – MICCAI 2015} (p. 234–241). Springer. \url{https://doi.org/10.1007/978-3-319-24574-4\_28}
+\item SDES. (2026). \emph{Milieux forestiers en France~: état des connaissances en 2025}. Ministère de la Transition écologique. \url{https://www.statistiques.developpement-durable.gouv.fr/milieux-forestiers-en-france-etat-des-connaissances-en-2025}
+\item Zanaga, D., Van De Kerchove, R., Daems, D., De Keersmaecker, W., Brockmann, C., Kirches, G., Wevers, J., Cartus, O., Santoro, M., Fritz, S., Lesiv, M., Herold, M., Tsendbazar, N.-E., Xu, P., Ramoino, F. et Arino, O. (2022). \emph{ESA WorldCover 10~m 2021 v200} [Jeu de données]. Zenodo. \url{https://doi.org/10.5281/zenodo.7254221}
+\item Zhu, X. X., Tuia, D., Mou, L., Xia, G.-S., Zhang, L., Xu, F. et Fraundorfer, F. (2017). Deep learning in remote sensing: A comprehensive review and list of resources. \emph{IEEE Geoscience and Remote Sensing Magazine, 5}(4), 8–36. \url{https://doi.org/10.1109/MGRS.2017.2762307}
+\end{list}
+\end{document}
