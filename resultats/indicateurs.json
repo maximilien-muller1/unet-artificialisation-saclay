@@ -48,6 +48,19 @@
     "Prairies / autre": 96.05,
     "Eau": 5.54
   },
+  "carbone_expose_2017_2025_tC": {
+    "par_classe": {
+      "Forêt / arbres": 26545.5,
+      "Cultures": 4778.34,
+      "Prairies / autre": 5955.099999999999
+    },
+    "total": 37278.94,
+    "stocks_tC_ha": {
+      "Forêt / arbres": 170,
+      "Cultures": 62,
+      "Prairies / autre": 62
+    }
+  },
   "matrice_transition_2017_2025_ha": {
     "classes": [
       "Bâti",
